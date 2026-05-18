@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InfoHub – 初期設定</title>
+  <!-- Google Identity Services -->
+  <script src="https://accounts.google.com/gsi/client" async></script>
+  <!-- 可逆暗号ユーティリティ (インライン展開 — GAS/standalone 共通) -->
+  <script>
+class CookieCrypto {
+  constructor(passphrase) {
+    if (!passphrase) throw new Error('CookieCrypto: passphrase は必須です');
+    this._passphrase = passphrase;
+  }
+  async encrypt(plaintext) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv   = crypto.getRandomValues(new Uint8Array(12));
+    const key  = await this._deriveKey(salt);
+    const cipherBuf  = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, new TextEncoder().encode(plaintext));
+    const ciphertext = new Uint8Array(cipherBuf);
+    const combined   = new Uint8Array(salt.length + iv.length + ciphertext.length);
+    combined.set(salt, 0); combined.set(iv, salt.length); combined.set(ciphertext, salt.length + iv.length);
+    return this._toBase64Url(combined);
+  }
+  async decrypt(encryptedBase64Url) {
+    const combined  = this._fromBase64Url(encryptedBase64Url);
+    const key       = await this._deriveKey(combined.slice(0, 16));
+    const plainBuf  = await crypto.subtle.decrypt({ name:'AES-GCM', iv: combined.slice(16, 28) }, key, combined.slice(28))
+      .catch(() => { throw new Error('復号失敗: パスフレーズが違うか、データが破損しています'); });
+    return new TextDecoder().decode(plainBuf);
+  }
+  async save(name, value, { days=30, path='/', sameSite='Strict' } = {}) {
+    const encrypted = await this.encrypt(value);
+    const expires   = new Date(Date.now() + days * 864e5).toUTCString();
+    document.cookie = [`${encodeURIComponent(name)}=${encodeURIComponent(encrypted)}`,`expires=${expires}`,`path=${path}`,`SameSite=${sameSite}`].join('; ');
+  }
+  async load(name) {
+    const raw = this._getCookieRaw(name);
+    if (raw === null) return null;
+    return this.decrypt(raw);
+  }
+  remove(name, path='/') {
+    document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=${path}`;
+  }
+  async _deriveKey(salt) {
+    const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(this._passphrase), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name:'PBKDF2', salt, iterations:200_000, hash:'SHA-256' }, baseKey, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']);
+  }
+  _toBase64Url(bytes) { return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+  _fromBase64Url(str) { const b = str.replace(/-/g,'+').replace(/_/g,'/'); return Uint8Array.from(atob(b.padEnd(b.length+(4-b.length%4)%4,'=')),c=>c.charCodeAt(0)); }
+  _getCookieRaw(name) {
+    const key = encodeURIComponent(name) + '=';
+    for (const p of document.cookie.split(';')) { const t = p.trim(); if (t.startsWith(key)) return decodeURIComponent(t.slice(key.length)); }
+    return null;
+  }
+}
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --blue:    #1a73e8;
+      --bluebg:  #e8f0fe;
+      --green:   #0b8043;
+      --greenbg: #e6f4ea;
+      --red:     #d93025;
+      --gray1:   #f1f3f4;
+      --gray2:   #dadce0;
+      --gray3:   #80868b;
+      --text:    #3c4043;
+    }
+
+    body {
+      font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--gray1);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      color: var(--text);
+    }
+
+    /* ── ロゴ ── */
+    .logo {
+      font-size: 1.5rem;
+      font-weight: 400;
+      color: var(--gray3);
+      margin-bottom: 32px;
+      letter-spacing: -.5px;
+    }
+    .logo span { color: var(--blue); font-weight: 700; }
+
+    /* ── ステッパー ── */
+    .stepper {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      margin-bottom: 32px;
+    }
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--gray3);
+    }
+    .step-num {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      border: 2px solid var(--gray2);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.75rem; font-weight: 600;
+      background: #fff;
+      flex-shrink: 0;
+    }
+    .step.active .step-num  { border-color: var(--blue); background: var(--blue); color: #fff; }
+    .step.done   .step-num  { border-color: var(--green); background: var(--green); color: #fff; }
+    .step.active .step-label { color: var(--blue); font-weight: 600; }
+    .step.done   .step-label { color: var(--green); }
+    .step-line {
+      width: 48px; height: 2px;
+      background: var(--gray2);
+      margin: 0 4px;
+    }
+    .step-line.done { background: var(--green); }
+
+    /* ── カード ── */
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,.12);
+      width: 100%;
+      max-width: 480px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 24px 28px 0;
+    }
+    .card-icon {
+      width: 48px; height: 48px;
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.5rem;
+      margin-bottom: 16px;
+    }
+    .card-icon.blue   { background: var(--bluebg); }
+    .card-icon.green  { background: var(--greenbg); }
+    .card-icon.orange { background: #fef7e0; }
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .card-desc {
+      font-size: 0.875rem;
+      color: var(--gray3);
+      line-height: 1.6;
+      margin-bottom: 24px;
+    }
+    .card-body { padding: 0 28px 24px; }
+    .card-footer {
+      padding: 16px 28px;
+      border-top: 1px solid var(--gray2);
+      background: var(--gray1);
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* ── フォーム ── */
+    .form-group { margin-bottom: 16px; }
+    .form-label {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--gray3);
+      text-transform: uppercase;
+      letter-spacing: .4px;
+      margin-bottom: 6px;
+    }
+    .form-input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1.5px solid var(--gray2);
+      border-radius: 6px;
+      font-size: 0.875rem;
+      color: var(--text);
+      outline: none;
+      transition: border-color .15s;
+    }
+    .form-input:focus { border-color: var(--blue); }
+    .form-input.error { border-color: var(--red); }
+    .form-hint {
+      font-size: 0.75rem;
+      color: var(--gray3);
+      margin-top: 4px;
+    }
+    .form-error {
+      font-size: 0.75rem;
+      color: var(--red);
+      margin-top: 4px;
+      display: none;
+    }
+    .form-error.show { display: block; }
+
+    /* ── 仕切り ── */
+    .divider {
+      display: flex; align-items: center; gap: 12px;
+      font-size: 0.78rem; color: var(--gray3);
+      margin: 20px 0;
+    }
+    .divider::before, .divider::after {
+      content: ''; flex: 1; height: 1px; background: var(--gray2);
+    }
+
+    /* ── ボタン ── */
+    .btn {
+      padding: 9px 22px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 500;
+      transition: background .15s, opacity .15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #1558b0; }
+    .btn-secondary {
+      background: #fff;
+      color: var(--text);
+      border: 1.5px solid var(--gray2);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--gray1); }
+    .btn-green { background: var(--green); color: #fff; }
+    .btn-green:hover:not(:disabled) { background: #0a6b37; }
+    .btn-outline-blue {
+      background: var(--bluebg);
+      color: var(--blue);
+      border: 1.5px solid transparent;
+      width: 100%;
+      justify-content: center;
+      padding: 12px;
+    }
+    .btn-outline-blue:hover:not(:disabled) { border-color: var(--blue); }
+
+    /* ── Cookie 同意 ── */
+    .cookie-notice {
+      background: var(--bluebg);
+      border: 1px solid #c5d8fb;
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-size: 0.82rem;
+      line-height: 1.6;
+      color: var(--text);
+      margin-bottom: 20px;
+      display: flex;
+      gap: 10px;
+    }
+    .cookie-notice .cookie-icon { font-size: 1.2rem; flex-shrink: 0; }
+
+    /* ── 作成中スピナー ── */
+    .spinner-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 0;
+      gap: 16px;
+    }
+    .spinner {
+      width: 44px; height: 44px;
+      border: 3px solid var(--gray2);
+      border-top-color: var(--blue);
+      border-radius: 50%;
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner-label { font-size: 0.875rem; color: var(--gray3); }
+    .spinner-log {
+      font-size: 0.75rem;
+      color: var(--gray3);
+      text-align: center;
+      min-height: 20px;
+    }
+
+    /* ── 完了画面 ── */
+    .done-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 0 16px;
+      gap: 12px;
+      text-align: center;
+    }
+    .done-check {
+      width: 56px; height: 56px;
+      background: var(--greenbg);
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.8rem;
+    }
+    .done-title { font-size: 1rem; font-weight: 600; }
+    .done-desc  { font-size: 0.82rem; color: var(--gray3); }
+    .done-id {
+      font-family: 'Roboto Mono', monospace;
+      font-size: 0.75rem;
+      background: var(--gray1);
+      border-radius: 4px;
+      padding: 6px 12px;
+      color: var(--gray3);
+      word-break: break-all;
+      max-width: 380px;
+    }
+    .redirect-bar {
+      width: 100%;
+      height: 4px;
+      background: var(--gray2);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .redirect-bar-fill {
+      height: 100%;
+      background: var(--blue);
+      border-radius: 2px;
+      transition: width 1s linear;
+    }
+    .redirect-label { font-size: 0.75rem; color: var(--gray3); }
+  </style>
+</head>
+<body>
+
+<div class="logo">Info<span>Hub</span></div>
+
+<!-- ステッパー -->
+<div class="stepper" id="stepper">
+  <div class="step active" id="s1">
+    <div class="step-num">1</div>
+    <div class="step-label">Cookie 確認</div>
+  </div>
+  <div class="step-line" id="line1"></div>
+  <div class="step" id="s2">
+    <div class="step-num">2</div>
+    <div class="step-label">スプレッドシート</div>
+  </div>
+  <div class="step-line" id="line2"></div>
+  <div class="step" id="s3">
+    <div class="step-num">3</div>
+    <div class="step-label">完了</div>
+  </div>
+</div>
+
+<!-- ── Step 1: Cookie 確認 ── -->
+<div class="card" id="card-cookie">
+  <div class="card-header">
+    <div class="card-icon blue">🍪</div>
+    <div class="card-title">Cookie への保存について</div>
+    <div class="card-desc">
+      保存された情報は次回以降の接続に自動的に使用されます。
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="cookie-notice">
+      <span class="cookie-icon">🔐</span>
+      <span>スプレッドシート ID は AES-GCM 256bit で暗号化されます。パスフレーズなしでは復号できません。</span>
+    </div>
+  </div>
+  <div class="card-footer">
+    <button class="btn btn-secondary" onclick="location.href='communications.html'">キャンセル</button>
+    <button class="btn btn-primary" onclick="goToStep2()">OK・続ける →</button>
+  </div>
+</div>
+
+<!-- ── Step 2: スプレッドシート設定 ── -->
+<div class="card" id="card-sheet" style="display:none;">
+  <div class="card-header">
+    <div class="card-icon blue">📊</div>
+    <div class="card-title">スプレッドシートの設定</div>
+    <div class="card-desc">
+      各種設定を保存するための設定用スプレッドシートの URL を入力してください。<br>
+      初めて利用する場合は、Google スプレッドシートを新しく作成してその URL を入力してください。
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="form-group">
+      <label class="form-label">スプレッドシートの URL</label>
+      <input
+        id="sheetUrl"
+        class="form-input"
+        type="url"
+        placeholder="https://docs.google.com/spreadsheets/d/XXXX/edit"
+        oninput="clearUrlError()"
+      >
+      <div class="form-error" id="urlError"></div>
+    </div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center;padding:10px;" onclick="useExistingSheet()">
+      送信
+    </button>
+  </div>
+</div>
+
+<!-- ── Step 2b: 作成中 ── -->
+<div class="card" id="card-creating" style="display:none;">
+  <div class="card-body" style="padding-top:24px;">
+    <div class="spinner-wrap">
+      <div class="spinner"></div>
+      <div class="spinner-label" id="creatingLabel">Google に接続中…</div>
+      <div class="spinner-log" id="creatingLog"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Step 3: 完了 ── -->
+<div class="card" id="card-done" style="display:none;">
+  <div class="card-header" style="padding-bottom:0;">
+    <div class="card-icon green">✅</div>
+    <div class="card-title">設定完了</div>
+  </div>
+  <div class="card-body">
+    <div class="done-wrap">
+      <div class="done-desc">スプレッドシート ID を暗号化して Cookie に保存しました。</div>
+      <div class="done-id" id="doneId"></div>
+      <div style="width:100%;">
+        <div class="redirect-bar">
+          <div class="redirect-bar-fill" id="redirectBar" style="width:0%"></div>
+        </div>
+        <div class="redirect-label" style="text-align:right;margin-top:4px;" id="redirectLabel">
+          3 秒後に communications.html へ移動します…
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="card-footer">
+    <button class="btn btn-secondary" onclick="clearCookieAndReset()">やり直す</button>
+    <button class="btn btn-green" id="btn-go-communications"
+      onclick="location.href= IS_GAS ? '?page=communications' : 'communications.html'">
+      今すぐ移動 →
+    </button>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────
+// 実行環境の検出
+// ─────────────────────────────────────────────────
+const IS_GAS = typeof google !== 'undefined' && typeof google.script !== 'undefined';
+
+// ─────────────────────────────────────────────────
+// 設定  ※ スタンドアロン時は CLIENT_ID を書き換えてください
+// ─────────────────────────────────────────────────
+const CLIENT_ID         = '';            // Google OAuth クライアント ID（スタンドアロン時のみ）
+const COOKIE_PASSPHRASE = 'InfoHub-Summer';
+const COOKIE_NAME       = 'NekoPon';
+const SHEET_TITLE       = 'InfoHub';
+const SHEET_NAME        = 'InfoHub';
+const SHEETS_BASE       = 'https://sheets.googleapis.com/v4/spreadsheets';
+
+const HEADERS = [
+  'ID', '種別', 'タイトル', '最新メール本文', '送信者 / 送信日時', '既読にする',
+  'コミュニケーション相手', 'サマリを作成', '現在のステータス', 'ハンドリング担当者',
+  '最終更新', 'メッセージ数', 'スレッドID',
+];
+
+// 列幅（Code.gs の setColumnWidth_ と対応, px）
+const COL_WIDTHS = [60, 70, 300, 400, 220, 80, 200, 90, 150, 200, 140, 80, 180];
+
+// ─────────────────────────────────────────────────
+// 初期化
+// ─────────────────────────────────────────────────
+const cookieCrypto = new CookieCrypto(COOKIE_PASSPHRASE);
+let accessToken    = null;
+let tokenClient    = null;
+
+window.addEventListener('DOMContentLoaded', async () => {
+
+  const existing = await loadSpreadsheetId();
+  if (existing) {
+    // Cookie が既にある → Step 2 へスキップ
+    goToStep2(true);
+  }
+  // なければ Step 1 (Cookie 同意) をそのまま表示
+});
+
+// ─────────────────────────────────────────────────
+// ステッパー制御
+// ─────────────────────────────────────────────────
+function setStep(n) {
+  for (let i = 1; i <= 3; i++) {
+    const el = document.getElementById('s' + i);
+    el.classList.remove('active', 'done');
+    if (i < n) el.classList.add('done');
+    else if (i === n) el.classList.add('active');
+  }
+  for (let i = 1; i <= 2; i++) {
+    const el = document.getElementById('line' + i);
+    el.classList.toggle('done', i < n);
+  }
+}
+
+function goToStep2(skipNotice = false) {
+  setStep(2);
+  show('card-sheet');
+  if (!skipNotice) hide('card-cookie');
+}
+
+// ─────────────────────────────────────────────────
+// Step 2a: 既存スプレッドシート URL から ID を取得
+// ─────────────────────────────────────────────────
+async function useExistingSheet() {
+  const url = document.getElementById('sheetUrl').value.trim();
+  const id  = extractSheetId(url);
+
+  if (!id) {
+    showUrlError('有効な Google スプレッドシートの URL を入力してください');
+    return;
+  }
+
+  if (IS_GAS) {
+    // GAS モード: Cookie 保存 → GAS 側でシート初期化（デフォルト設定で _設定 シートを作成）
+    hide('card-sheet');
+    show('card-creating');
+    setLog('シートを初期化中…');
+    try {
+      await cookieCrypto.save(COOKIE_NAME, id, { days: 30 });
+      const result = await new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(err => reject(new Error(err.message || String(err))))
+          .initSpreadsheet(id);
+      });
+      await finalize(id, result.spreadsheetUrl);
+    } catch (e) {
+      restoreStep2('初期化エラー: ' + e.message);
+    }
+  } else {
+    // スタンドアロンモード: Cookie に保存してそのまま完了
+    await finalize(id);
+  }
+}
+
+function extractSheetId(url) {
+  const m = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return m ? m[1] : null;
+}
+
+function showUrlError(msg) {
+  const el = document.getElementById('urlError');
+  el.textContent = msg;
+  el.classList.add('show');
+  document.getElementById('sheetUrl').classList.add('error');
+}
+
+function clearUrlError() {
+  document.getElementById('urlError').classList.remove('show');
+  document.getElementById('sheetUrl').classList.remove('error');
+}
+
+// ─────────────────────────────────────────────────
+// Step 2b: 新規スプレッドシート作成
+// ─────────────────────────────────────────────────
+async function createNewSheet() {
+  hide('card-sheet');
+  show('card-creating');
+
+  if (IS_GAS) {
+    // ── GAS モード: サーバー側で作成 ──
+    setLog('スプレッドシートを作成中…');
+    try {
+      const result = await new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler(resolve)
+          .withFailureHandler(err => reject(new Error(err.message || String(err))))
+          .initSpreadsheet();
+      });
+      // GAS モードでは spreadsheetId は不要（サーバー側で管理）
+      // Cookie には "GAS_MANAGED" を保存してスタンドアロンと区別
+      await finalize('GAS_MANAGED', result.spreadsheetUrl);
+    } catch (e) {
+      restoreStep2('作成エラー: ' + e.message);
+    }
+    return;
+  }
+
+  // ── スタンドアロンモード: 直接 Sheets API で作成 ──
+  setLog('Google アカウントに接続中…');
+  try {
+    await requestAccessToken();
+  } catch (e) {
+    restoreStep2(e.message);
+    return;
+  }
+
+  setLog('スプレッドシートを作成中…');
+  let spreadsheetId;
+  try {
+    spreadsheetId = await createSpreadsheet();
+  } catch (e) {
+    restoreStep2('作成エラー: ' + e.message);
+    return;
+  }
+
+  setLog('ヘッダを書き込み中…');
+  try {
+    await writeHeaders(spreadsheetId);
+  } catch (e) {
+    restoreStep2('ヘッダ書き込みエラー: ' + e.message);
+    return;
+  }
+
+  setLog('シートを整形中…');
+  try {
+    await formatSheet(spreadsheetId);
+  } catch (e) {
+    console.warn('formatSheet:', e.message);
+  }
+
+  await finalize(spreadsheetId);
+}
+
+function setLog(msg) {
+  document.getElementById('creatingLabel').textContent = msg;
+}
+
+function restoreStep2(errMsg) {
+  hide('card-creating');
+  show('card-sheet');
+  showUrlError(errMsg);
+}
+
+// ─────────────────────────────────────────────────
+// Google OAuth (GIS Token Client)
+// ─────────────────────────────────────────────────
+function requestAccessToken() {
+  return new Promise((resolve, reject) => {
+    if (!window.google?.accounts) {
+      reject(new Error('Google Identity Services が読み込まれていません'));
+      return;
+    }
+    if (!CLIENT_ID) {
+      reject(new Error('CLIENT_ID が設定されていません (init.html を編集してください)'));
+      return;
+    }
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: 'https://www.googleapis.com/auth/spreadsheets',
+      callback: (res) => {
+        if (res.error) reject(new Error(res.error));
+        else { accessToken = res.access_token; resolve(); }
+      },
+    });
+    tokenClient.requestAccessToken({ prompt: 'consent' });
+  });
+}
+
+// ─────────────────────────────────────────────────
+// Sheets API: スプレッドシート作成
+// ─────────────────────────────────────────────────
+async function createSpreadsheet() {
+  const res = await sheetsPost(SHEETS_BASE, {
+    properties: { title: SHEET_TITLE },
+    sheets: [{
+      properties: {
+        title: SHEET_NAME,
+        gridProperties: { rowCount: 1000, columnCount: HEADERS.length },
+      },
+    }],
+  });
+  return res.spreadsheetId;
+}
+
+// ─────────────────────────────────────────────────
+// Sheets API: ヘッダ行の書き込み
+// ─────────────────────────────────────────────────
+async function writeHeaders(ssId) {
+  const range = encodeURIComponent(`${SHEET_NAME}!A1`);
+  await sheetsPost(
+    `${SHEETS_BASE}/${ssId}/values/${range}:append?valueInputOption=USER_ENTERED`,
+    { values: [HEADERS] }
+  );
+}
+
+// ─────────────────────────────────────────────────
+// Sheets API: 列幅・先頭行フリーズ・チェックボックス
+// ─────────────────────────────────────────────────
+async function formatSheet(ssId) {
+  // まずシート ID を取得
+  const meta   = await sheetsGet(`${SHEETS_BASE}/${ssId}?fields=sheets.properties`);
+  const sheetId = meta.sheets[0].properties.sheetId;
+
+  const requests = [
+    // 先頭行をフリーズ
+    {
+      updateSheetProperties: {
+        properties: { sheetId, gridProperties: { frozenRowCount: 1 } },
+        fields: 'gridProperties.frozenRowCount',
+      },
+    },
+    // 各列の幅を設定
+    ...COL_WIDTHS.map((px, i) => ({
+      updateDimensionProperties: {
+        range: { sheetId, dimension: 'COLUMNS', startIndex: i, endIndex: i + 1 },
+        properties: { pixelSize: px },
+        fields: 'pixelSize',
+      },
+    })),
+    // F列（既読にする = index 5）にチェックボックスを追加
+    {
+      repeatCell: {
+        range: { sheetId, startRowIndex: 1, endRowIndex: 1000, startColumnIndex: 5, endColumnIndex: 6 },
+        cell: { dataValidation: { condition: { type: 'BOOLEAN' } } },
+        fields: 'dataValidation',
+      },
+    },
+    // H列（サマリを作成 = index 7）にチェックボックスを追加
+    {
+      repeatCell: {
+        range: { sheetId, startRowIndex: 1, endRowIndex: 1000, startColumnIndex: 7, endColumnIndex: 8 },
+        cell: { dataValidation: { condition: { type: 'BOOLEAN' } } },
+        fields: 'dataValidation',
+      },
+    },
+  ];
+
+  await sheetsPost(`${SHEETS_BASE}/${ssId}:batchUpdate`, { requests });
+}
+
+// ─────────────────────────────────────────────────
+// 仕上げ: Cookie 保存（スタンドアロン時のみ） → 完了画面
+// ─────────────────────────────────────────────────
+async function finalize(spreadsheetId, spreadsheetUrl) {
+  // スタンドアロン時のみ Cookie に保存
+  if (!IS_GAS && spreadsheetId !== 'GAS_MANAGED') {
+    await cookieCrypto.save(COOKIE_NAME, spreadsheetId, { days: 30 });
+  }
+
+  // 完了画面
+  hide('card-creating');
+  hide('card-sheet');
+  hide('card-cookie');
+  show('card-done');
+  setStep(3);
+
+  if (IS_GAS) {
+    document.getElementById('doneId').textContent = spreadsheetUrl || 'スプレッドシートを開く';
+  } else {
+    document.getElementById('doneId').textContent = 'ID: ' + spreadsheetId;
+  }
+
+  // リダイレクトカウントダウン（3秒）
+  const dest    = IS_GAS ? '?page=communications' : 'communications.html';
+  let sec = 3;
+  const barEl   = document.getElementById('redirectBar');
+  const labelEl = document.getElementById('redirectLabel');
+  const timer   = setInterval(() => {
+    sec--;
+    barEl.style.width = ((3 - sec) / 3 * 100) + '%';
+    labelEl.textContent = sec > 0
+      ? `${sec} 秒後に移動します…`
+      : '移動中…';
+    if (sec <= 0) {
+      clearInterval(timer);
+      location.href = dest;
+    }
+  }, 1000);
+}
+
+// ─────────────────────────────────────────────────
+// Cookie 操作
+// ─────────────────────────────────────────────────
+async function loadSpreadsheetId() {
+  try { return await cookieCrypto.load(COOKIE_NAME); }
+  catch { return null; }
+}
+
+function clearCookieAndReset() {
+  cookieCrypto.remove(COOKIE_NAME);
+  location.reload();
+}
+
+// ─────────────────────────────────────────────────
+// Sheets API ヘルパー
+// ─────────────────────────────────────────────────
+async function sheetsGet(url) {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw new Error(j.error?.message || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function sheetsPost(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw new Error(j.error?.message || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// ─────────────────────────────────────────────────
+// DOM ユーティリティ
+// ─────────────────────────────────────────────────
+const show = id => document.getElementById(id).style.display = '';
+const hide = id => document.getElementById(id).style.display = 'none';
+</script>
+</body>
+</html>

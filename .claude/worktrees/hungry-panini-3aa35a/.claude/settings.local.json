@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls \"C:/Users/tyama/OneDrive/Claude/GAS/InfoHub/\" 2>&1)",
+      "Bash(python -m http.server 8080)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8080/init.html)",
+      "Bash(taskkill //F //IM python.exe)",
+      "Bash(clasp --version)",
+      "Bash(clasp login *)",
+      "Bash(npm --version)",
+      "Bash(npx @google/clasp --version)",
+      "PowerShell(node --version)",
+      "PowerShell(npm --version)",
+      "PowerShell(clasp --version)",
+      "Bash(ls /c/Users/tyama/AppData/Roaming/npm/ 2>/dev/null || echo \"not found\")",
+      "Bash(/home/futaroh/.nvm/versions/node/v24.15.0/bin/clasp --version)",
+      "Bash(/home/futaroh/.nvm/versions/node/v24.15.0/bin/clasp login *)",
+      "Bash(ls /home/futaroh/.nvm/versions/node/ 2>&1)",
+      "Bash(wsl -e bash -c \"/home/futaroh/.nvm/versions/node/v24.15.0/bin/clasp --version && /home/futaroh/.nvm/versions/node/v24.15.0/bin/clasp login --status\")",
+      "PowerShell(wsl -- bash -c \"source /home/futaroh/.nvm/nvm.sh && /home/futaroh/.nvm/versions/node/v24.15.0/bin/clasp login --status 2>&1; echo exitcode:$?\")",
+      "mcp__Claude_in_Chrome__tabs_context_mcp",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git config *)",
+      "Bash(git push *)"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+# clasp 認証情報（機密情報のため除外）
+.clasprc.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# エディタ
+.vscode/
+*.swp

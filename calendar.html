@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>カレンダー</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --blue:   #1a73e8;
+      --bluebg: #e8f0fe;
+      --gray1:  #f1f3f4;
+      --gray2:  #dadce0;
+      --gray3:  #80868b;
+      --text:   #3c4043;
+      --sidebar-w: 240px;
+      --time-col:  52px;
+      --hour-h:    60px;
+    }
+
+    body {
+      font-family: 'Google Sans', -apple-system, sans-serif;
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--gray2);
+      flex-shrink: 0;
+    }
+    .topbar .logo { font-size: 1.3rem; font-weight: 400; color: var(--gray3); }
+    .topbar .logo span { color: var(--blue); font-weight: 600; }
+    .topbar .today-btn {
+      padding: 6px 16px;
+      border: 1px solid var(--gray2);
+      border-radius: 4px;
+      background: #fff;
+      cursor: pointer;
+      font-size: 0.875rem;
+      color: var(--text);
+    }
+    .topbar .today-btn:hover { background: var(--gray1); }
+    .topbar .nav-btn {
+      width: 32px; height: 32px;
+      border: none; background: none;
+      border-radius: 50%; cursor: pointer;
+      font-size: 1.1rem; color: var(--gray3);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .topbar .nav-btn:hover { background: var(--gray1); }
+    .topbar .current-label { font-size: 1.2rem; font-weight: 400; }
+    .topbar .view-tabs { margin-left: auto; display: flex; gap: 2px; }
+    .topbar .view-tab {
+      padding: 6px 14px;
+      border: 1px solid var(--gray2);
+      background: #fff;
+      cursor: pointer;
+      font-size: 0.875rem;
+      color: var(--text);
+    }
+    .topbar .view-tab:first-child { border-radius: 4px 0 0 4px; }
+    .topbar .view-tab:last-child  { border-radius: 0 4px 4px 0; }
+    .topbar .view-tab.active { background: var(--bluebg); color: var(--blue); border-color: var(--blue); z-index: 1; }
+
+    /* ── Body ── */
+    .body-wrap {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      padding: 12px 8px;
+      border-right: 1px solid var(--gray2);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .add-btn {
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 16px;
+      border-radius: 24px;
+      border: none;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,.2);
+      cursor: pointer;
+      font-size: 0.9rem;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+    .add-btn:hover { background: var(--gray1); box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+    .add-btn .plus { font-size: 1.5rem; color: var(--blue); line-height: 1; }
+
+    /* Mini calendar */
+    .mini-cal { padding: 4px 0; }
+    .mini-cal-header {
+      display: flex; align-items: center;
+      padding: 4px 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    .mini-cal-header .mc-title { flex: 1; }
+    .mini-cal-header button {
+      width: 24px; height: 24px;
+      border: none; background: none;
+      border-radius: 50%; cursor: pointer;
+      font-size: 0.9rem; color: var(--gray3);
+    }
+    .mini-cal-header button:hover { background: var(--gray1); }
+    .mini-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 0;
+    }
+    .mini-dn {
+      text-align: center; font-size: 0.7rem;
+      color: var(--gray3); padding: 4px 0;
+    }
+    .mini-cell {
+      text-align: center; font-size: 0.75rem;
+      padding: 4px 2px; cursor: pointer;
+      border-radius: 50%;
+      line-height: 1.6;
+    }
+    .mini-cell:hover:not(.empty) { background: var(--gray1); }
+    .mini-cell.today { background: var(--blue); color: #fff; font-weight: 700; border-radius: 50%; }
+    .mini-cell.selected:not(.today) { background: var(--bluebg); color: var(--blue); font-weight: 700; }
+    .mini-cell.sun { color: #d93025; }
+    .mini-cell.sat { color: #1967d2; }
+    .mini-cell.today.sun, .mini-cell.today.sat { color: #fff; }
+
+    /* ── Main calendar area ── */
+    .main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+
+    /* Week view header */
+    .week-header {
+      display: grid;
+      border-bottom: 1px solid var(--gray2);
+      flex-shrink: 0;
+      position: sticky;
+      top: 0;
+      background: #fff;
+      z-index: 10;
+    }
+    .week-header .time-spacer { width: var(--time-col); }
+    .week-header .day-col-header {
+      text-align: center;
+      padding: 8px 0 6px;
+      border-left: 1px solid var(--gray2);
+    }
+    .week-header .dow-label {
+      font-size: 0.7rem; color: var(--gray3); text-transform: uppercase; letter-spacing: .5px;
+    }
+    .week-header .date-bubble {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px; border-radius: 50%;
+      font-size: 1.3rem; font-weight: 400; color: var(--text);
+      cursor: pointer;
+      margin-top: 2px;
+    }
+    .week-header .date-bubble:hover { background: var(--gray1); }
+    .week-header .date-bubble.today { background: var(--blue); color: #fff; font-weight: 700; }
+
+    /* Scrollable time grid */
+    .week-scroll { flex: 1; overflow-y: auto; }
+    .week-grid {
+      display: grid;
+      position: relative;
+    }
+    .time-row {
+      display: contents;
+    }
+    .time-label {
+      width: var(--time-col);
+      text-align: right;
+      padding-right: 8px;
+      font-size: 0.65rem;
+      color: var(--gray3);
+      height: var(--hour-h);
+      line-height: 0;
+      padding-top: 0;
+      position: relative;
+      top: -6px;
+    }
+    .time-slot {
+      height: var(--hour-h);
+      border-top: 1px solid var(--gray2);
+      border-left: 1px solid var(--gray2);
+      position: relative;
+    }
+    .time-slot::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 0; right: 0;
+      border-top: 1px solid #f1f3f4;
+    }
+
+    /* Current time line */
+    .now-line {
+      position: absolute;
+      left: 0; right: 0;
+      height: 2px;
+      background: #ea4335;
+      z-index: 5;
+      pointer-events: none;
+    }
+    .now-line::before {
+      content: '';
+      position: absolute;
+      left: -5px; top: -4px;
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #ea4335;
+    }
+
+    /* Events */
+    .event-block {
+      position: absolute;
+      left: 4px; right: 4px;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 0.75rem;
+      overflow: hidden;
+      cursor: pointer;
+      z-index: 4;
+      line-height: 1.4;
+    }
+    .event-block:hover { filter: brightness(0.95); }
+    .event-block .ev-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .event-block .ev-time  { font-size: 0.68rem; opacity: .85; }
+
+    /* Month view */
+    .month-view { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    .month-dow-header {
+      display: grid; grid-template-columns: repeat(7,1fr);
+      border-bottom: 1px solid var(--gray2);
+      flex-shrink: 0;
+    }
+    .month-dow-header div {
+      text-align: right; padding: 4px 10px;
+      font-size: 0.7rem; color: var(--gray3); text-transform: uppercase;
+    }
+    .month-grid-wrap { flex: 1; overflow: hidden; display: grid; grid-template-rows: repeat(6, 1fr); }
+    .month-row { display: grid; grid-template-columns: repeat(7,1fr); border-bottom: 1px solid var(--gray2); }
+    .month-cell {
+      border-right: 1px solid var(--gray2);
+      padding: 4px 6px;
+      overflow: hidden;
+      cursor: pointer;
+      min-height: 80px;
+    }
+    .month-cell:hover { background: var(--gray1); }
+    .month-cell.other-month .mc-date { color: #bbb; }
+    .mc-date {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; border-radius: 50%;
+      font-size: 0.8rem; margin-bottom: 2px;
+    }
+    .mc-date.today { background: var(--blue); color: #fff; font-weight: 700; }
+    .month-ev {
+      font-size: 0.72rem; background: #1a73e8; color: #fff;
+      border-radius: 3px; padding: 1px 5px; margin-bottom: 2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Modal */
+    .modal-bg {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,.3); z-index: 100;
+      align-items: center; justify-content: center;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: #fff; border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.2);
+      width: 360px; padding: 24px;
+    }
+    .modal h3 { font-size: 1rem; margin-bottom: 16px; }
+    .modal label { font-size: 0.8rem; color: var(--gray3); display: block; margin-bottom: 4px; }
+    .modal input, .modal select, .modal textarea {
+      width: 100%; border: 1px solid var(--gray2);
+      border-radius: 4px; padding: 8px;
+      font-size: 0.875rem; outline: none;
+      margin-bottom: 12px;
+    }
+    .modal input:focus, .modal select:focus { border-color: var(--blue); }
+    .modal .color-picker { display: flex; gap: 8px; margin-bottom: 12px; }
+    .modal .color-dot {
+      width: 24px; height: 24px; border-radius: 50%;
+      cursor: pointer; border: 2px solid transparent;
+    }
+    .modal .color-dot.selected { border-color: var(--text); }
+    .modal .btn-row { display: flex; justify-content: flex-end; gap: 8px; }
+    .modal .btn {
+      padding: 8px 20px; border-radius: 4px; border: none;
+      cursor: pointer; font-size: 0.875rem;
+    }
+    .modal .btn-cancel { background: none; color: var(--blue); }
+    .modal .btn-cancel:hover { background: var(--bluebg); }
+    .modal .btn-save { background: var(--blue); color: #fff; }
+    .modal .btn-save:hover { background: #1558b0; }
+
+    /* Event detail popup */
+    .ev-popup {
+      display: none; position: fixed;
+      background: #fff; border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,.2);
+      padding: 16px; min-width: 220px; z-index: 50;
+    }
+    .ev-popup.open { display: block; }
+    .ev-popup .ep-header { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+    .ev-popup .ep-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+    .ev-popup .ep-title { font-size: 0.95rem; font-weight: 500; }
+    .ev-popup .ep-time  { font-size: 0.8rem; color: var(--gray3); }
+    .ev-popup .ep-close {
+      margin-left: auto; background: none; border: none;
+      cursor: pointer; font-size: 1rem; color: var(--gray3); flex-shrink: 0;
+    }
+    .ev-popup .ep-del {
+      margin-top: 10px; font-size: 0.78rem; color: #d93025;
+      cursor: pointer; background: none; border: none; padding: 0;
+    }
+    .ev-popup .ep-del:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <div class="logo">Google <span>カレンダー</span></div>
+  <button class="today-btn" onclick="goToday()">今日</button>
+  <button class="nav-btn" onclick="navigate(-1)">&#8249;</button>
+  <button class="nav-btn" onclick="navigate(1)">&#8250;</button>
+  <span class="current-label" id="currentLabel"></span>
+  <div class="view-tabs">
+    <button class="view-tab" id="tab-month" onclick="setView('month')">月</button>
+    <button class="view-tab active" id="tab-week"  onclick="setView('week')">週</button>
+    <button class="view-tab" id="tab-day"   onclick="setView('day')">日</button>
+  </div>
+</div>
+
+<div class="body-wrap">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <button class="add-btn" onclick="openModal()">
+      <span class="plus">+</span> 作成
+    </button>
+    <div class="mini-cal" id="miniCal"></div>
+    <div class="mini-cal" id="miniCal2"></div>
+  </div>
+
+  <!-- Main -->
+  <div class="main" id="mainArea"></div>
+</div>
+
+<!-- Add/Edit modal -->
+<div class="modal-bg" id="modalBg" onclick="closeModalBg(event)">
+  <div class="modal">
+    <h3 id="modalTitle">予定を追加</h3>
+    <label>タイトル</label>
+    <input id="evTitle" type="text" placeholder="予定のタイトル">
+    <label>日付</label>
+    <input id="evDate" type="date">
+    <label>開始時刻</label>
+    <input id="evStart" type="time">
+    <label>終了時刻</label>
+    <input id="evEnd" type="time">
+    <label>色</label>
+    <div class="color-picker" id="colorPicker"></div>
+    <div class="btn-row">
+      <button class="btn btn-cancel" onclick="closeModal()">キャンセル</button>
+      <button class="btn btn-save"   onclick="saveEvent()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Event detail popup -->
+<div class="ev-popup" id="evPopup">
+  <div class="ep-header">
+    <div class="ep-dot" id="epDot"></div>
+    <div>
+      <div class="ep-title" id="epTitle"></div>
+      <div class="ep-time"  id="epTime"></div>
+    </div>
+    <button class="ep-close" onclick="closePopup()">&#10005;</button>
+  </div>
+  <button class="ep-del" onclick="deleteEvent()">削除</button>
+</div>
+
+<script>
+// ────────────────────────────────────────────────
+// State
+// ────────────────────────────────────────────────
+const today = new Date();
+let cursor = new Date(today); // current navigation anchor
+let view   = 'week';
+let editingId = null;
+let popupEventId = null;
+
+const EVENT_COLORS = ['#1a73e8','#33b679','#8e24aa','#e67c73','#f6c026','#0b8043'];
+
+// events: { id, title, date:'YYYY-MM-DD', start:'HH:MM', end:'HH:MM', color }
+let events = [
+  { id: uid(), title: 'チームMTG',      date: fmt(today, 0), start: '10:00', end: '11:00', color: '#1a73e8' },
+  { id: uid(), title: 'ランチ',          date: fmt(today, 0), start: '12:00', end: '13:00', color: '#33b679' },
+  { id: uid(), title: 'プロジェクト確認', date: fmt(today, 1), start: '14:00', end: '15:30', color: '#8e24aa' },
+  { id: uid(), title: '1on1',           date: fmt(today, 2), start: '09:00', end: '09:30', color: '#e67c73' },
+  { id: uid(), title: '週次レビュー',    date: fmt(today, 3), start: '16:00', end: '17:00', color: '#f6c026' },
+];
+
+function uid() { return '_' + Math.random().toString(36).slice(2,9); }
+function fmt(d, offset) {
+  const t = new Date(d); t.setDate(t.getDate() + offset);
+  return t.toISOString().slice(0,10);
+}
+function parseDate(s) { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d); }
+function dateKey(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function timeToMin(t) { const [h,m] = t.split(':').map(Number); return h*60+m; }
+function minToTime(m) { return `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`; }
+
+// ────────────────────────────────────────────────
+// Navigation & view switching
+// ────────────────────────────────────────────────
+function navigate(delta) {
+  if (view === 'month') cursor.setMonth(cursor.getMonth() + delta);
+  else if (view === 'week') cursor.setDate(cursor.getDate() + delta*7);
+  else cursor.setDate(cursor.getDate() + delta);
+  render();
+}
+function goToday() { cursor = new Date(today); render(); }
+function setView(v) {
+  view = v;
+  document.querySelectorAll('.view-tab').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-'+v).classList.add('active');
+  render();
+}
+
+// ────────────────────────────────────────────────
+// Render
+// ────────────────────────────────────────────────
+function render() {
+  renderMiniCals();
+  updateLabel();
+  const main = document.getElementById('mainArea');
+  main.innerHTML = '';
+  if (view === 'week') renderWeek(main);
+  else if (view === 'day') renderDay(main);
+  else renderMonth(main);
+}
+
+function updateLabel() {
+  const el = document.getElementById('currentLabel');
+  if (view === 'month') {
+    el.textContent = `${cursor.getFullYear()}年 ${cursor.getMonth()+1}月`;
+  } else if (view === 'week') {
+    const mon = weekStart(cursor);
+    const sun = new Date(mon); sun.setDate(sun.getDate()+6);
+    if (mon.getMonth() === sun.getMonth())
+      el.textContent = `${mon.getFullYear()}年 ${mon.getMonth()+1}月`;
+    else
+      el.textContent = `${mon.getFullYear()}年 ${mon.getMonth()+1}月 – ${sun.getMonth()+1}月`;
+  } else {
+    el.textContent = `${cursor.getFullYear()}年 ${cursor.getMonth()+1}月 ${cursor.getDate()}日`;
+  }
+}
+
+function weekStart(d) {
+  const t = new Date(d);
+  t.setDate(t.getDate() - t.getDay());
+  return t;
+}
+
+// ── Week view ──
+function renderWeek(container) {
+  const days = 7;
+  const mon  = weekStart(cursor);
+  const cols = Array.from({length: days}, (_,i) => { const d=new Date(mon); d.setDate(d.getDate()+i); return d; });
+
+  // Header
+  const header = document.createElement('div');
+  header.className = 'week-header';
+  header.style.gridTemplateColumns = `${getComputedStyle(document.documentElement).getPropertyValue('--time-col')} repeat(7,1fr)`;
+  const spacer = document.createElement('div');
+  spacer.className = 'time-spacer';
+  header.appendChild(spacer);
+  const DOW = ['日','月','火','水','木','金','土'];
+  cols.forEach(d => {
+    const isToday = dateKey(d) === dateKey(today);
+    const div = document.createElement('div');
+    div.className = 'day-col-header';
+    div.innerHTML = `<div class="dow-label">${DOW[d.getDay()]}</div>
+      <div class="date-bubble${isToday?' today':''}" onclick="gotoDay('${dateKey(d)}')">${d.getDate()}</div>`;
+    header.appendChild(div);
+  });
+  container.appendChild(header);
+
+  // Scroll area
+  const scroll = document.createElement('div');
+  scroll.className = 'week-scroll';
+
+  const grid = document.createElement('div');
+  grid.className = 'week-grid';
+  grid.style.gridTemplateColumns = `${getComputedStyle(document.documentElement).getPropertyValue('--time-col')} repeat(7,1fr)`;
+
+  // Now-line column wrappers (positioned relative)
+  const colWrappers = cols.map((d, ci) => {
+    const w = document.createElement('div');
+    w.style.position = 'relative';
+    w.style.gridColumn = ci+2;
+    w.style.gridRow = '1 / -1';
+    return w;
+  });
+
+  for (let h = 0; h < 24; h++) {
+    const label = document.createElement('div');
+    label.className = 'time-label';
+    label.style.gridColumn = '1';
+    label.style.gridRow = h+1;
+    label.textContent = h === 0 ? '' : `${String(h).padStart(2,'0')}:00`;
+    grid.appendChild(label);
+    cols.forEach((d, ci) => {
+      const slot = document.createElement('div');
+      slot.className = 'time-slot';
+      slot.style.gridColumn = ci+2;
+      slot.style.gridRow = h+1;
+      slot.addEventListener('click', () => {
+        const st = minToTime(h*60);
+        const en = minToTime(h*60+60);
+        openModal(dateKey(d), st, en);
+      });
+      grid.appendChild(slot);
+    });
+  }
+
+  // Events
+  cols.forEach((d, ci) => {
+    const key = dateKey(d);
+    const dayEvents = events.filter(e => e.date === key);
+    dayEvents.forEach(ev => {
+      const top = timeToMin(ev.start) / 60 * 60;
+      const height = Math.max((timeToMin(ev.end) - timeToMin(ev.start)) / 60 * 60, 20);
+      const block = document.createElement('div');
+      block.className = 'event-block';
+      block.style.cssText = `top:${top}px;height:${height}px;background:${ev.color};color:#fff;`;
+      block.innerHTML = `<div class="ev-title">${ev.title}</div><div class="ev-time">${ev.start}–${ev.end}</div>`;
+      block.addEventListener('click', e => { e.stopPropagation(); showPopup(ev.id, e); });
+      // place in a wrapper that spans the grid column
+      const wrapper = document.createElement('div');
+      wrapper.style.cssText = `position:absolute;top:0;left:4px;right:4px;pointer-events:none;height:${24*60}px;`;
+      const inner = document.createElement('div');
+      inner.style.cssText = `position:absolute;top:${top}px;left:0;right:0;height:${height}px;pointer-events:all;`;
+      inner.appendChild(block);
+      // find or build col wrapper
+      let cw = grid.querySelector(`[data-col="${ci}"]`);
+      if (!cw) {
+        cw = document.createElement('div');
+        cw.dataset.col = ci;
+        cw.style.cssText = `position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;`;
+        // absolute overlay approach: use the grid col
+      }
+      // simpler: put events directly on grid using absolute positioning within a wrapper div
+      block.style.top = top + 'px';
+      block.style.height = height + 'px';
+      block.style.left = '4px';
+      block.style.right = '4px';
+      block.style.position = 'absolute';
+    });
+  });
+
+  // Build event layers per column
+  cols.forEach((d, ci) => {
+    const key = dateKey(d);
+    const dayEvs = events.filter(e => e.date === key);
+    if (!dayEvs.length) return;
+    const layer = document.createElement('div');
+    layer.style.cssText = `position:relative;grid-column:${ci+2};grid-row:1/${24+1};pointer-events:none;z-index:4;`;
+    dayEvs.forEach(ev => {
+      const top    = timeToMin(ev.start) / 60 * 60;
+      const height = Math.max((timeToMin(ev.end) - timeToMin(ev.start)) / 60 * 60, 22);
+      const block  = document.createElement('div');
+      block.className = 'event-block';
+      block.style.cssText = `top:${top}px;height:${height}px;background:${ev.color};color:#fff;pointer-events:all;position:absolute;left:4px;right:4px;`;
+      block.innerHTML = `<div class="ev-title">${ev.title}</div><div class="ev-time">${ev.start}–${ev.end}</div>`;
+      block.addEventListener('click', e => { e.stopPropagation(); showPopup(ev.id, e); });
+      layer.appendChild(block);
+    });
+    grid.appendChild(layer);
+  });
+
+  // Current time line
+  const nowKey = dateKey(today);
+  const colIdx = cols.findIndex(d => dateKey(d) === nowKey);
+  if (colIdx >= 0) {
+    const nowMin = today.getHours()*60 + today.getMinutes();
+    const nowLine = document.createElement('div');
+    nowLine.className = 'now-line';
+    nowLine.style.cssText = `position:absolute;top:${nowMin}px;left:0;right:0;z-index:6;grid-column:${colIdx+2};grid-row:1/${25};`;
+    // inject as overlay
+    const nowLayer = document.createElement('div');
+    nowLayer.style.cssText = `position:relative;grid-column:${colIdx+2};grid-row:1/${24+1};pointer-events:none;z-index:6;`;
+    const nl = document.createElement('div');
+    nl.style.cssText = `position:absolute;top:${nowMin}px;left:0;right:0;height:2px;background:#ea4335;`;
+    const dot = document.createElement('div');
+    dot.style.cssText = `position:absolute;left:-5px;top:-4px;width:10px;height:10px;border-radius:50%;background:#ea4335;`;
+    nl.appendChild(dot);
+    nowLayer.appendChild(nl);
+    grid.appendChild(nowLayer);
+  }
+
+  scroll.appendChild(grid);
+  container.appendChild(scroll);
+
+  // Scroll to 8am
+  requestAnimationFrame(() => { scroll.scrollTop = 8 * 60; });
+}
+
+// ── Day view ──
+function renderDay(container) {
+  const d = cursor;
+  const DOW = ['日','月','火','水','木','金','土'];
+  const isToday = dateKey(d) === dateKey(today);
+
+  const header = document.createElement('div');
+  header.className = 'week-header';
+  header.style.gridTemplateColumns = `${getComputedStyle(document.documentElement).getPropertyValue('--time-col')} 1fr`;
+  const spacer = document.createElement('div'); spacer.className = 'time-spacer';
+  header.appendChild(spacer);
+  const dh = document.createElement('div'); dh.className = 'day-col-header';
+  dh.innerHTML = `<div class="dow-label">${DOW[d.getDay()]}</div>
+    <div class="date-bubble${isToday?' today':''}">${d.getDate()}</div>`;
+  header.appendChild(dh);
+  container.appendChild(header);
+
+  const scroll = document.createElement('div'); scroll.className = 'week-scroll';
+  const grid = document.createElement('div'); grid.className = 'week-grid';
+  grid.style.gridTemplateColumns = `${getComputedStyle(document.documentElement).getPropertyValue('--time-col')} 1fr`;
+
+  for (let h = 0; h < 24; h++) {
+    const label = document.createElement('div');
+    label.className = 'time-label';
+    label.style.gridRow = h+1;
+    label.textContent = h === 0 ? '' : `${String(h).padStart(2,'0')}:00`;
+    grid.appendChild(label);
+    const slot = document.createElement('div');
+    slot.className = 'time-slot';
+    slot.style.gridRow = h+1;
+    slot.addEventListener('click', () => openModal(dateKey(d), minToTime(h*60), minToTime(h*60+60)));
+    grid.appendChild(slot);
+  }
+
+  // events
+  const key = dateKey(d);
+  const dayEvs = events.filter(e => e.date === key);
+  if (dayEvs.length) {
+    const layer = document.createElement('div');
+    layer.style.cssText = `position:relative;grid-column:2;grid-row:1/${25};pointer-events:none;z-index:4;`;
+    dayEvs.forEach(ev => {
+      const top    = timeToMin(ev.start) / 60 * 60;
+      const height = Math.max((timeToMin(ev.end) - timeToMin(ev.start)) / 60 * 60, 22);
+      const block  = document.createElement('div');
+      block.className = 'event-block';
+      block.style.cssText = `top:${top}px;height:${height}px;background:${ev.color};color:#fff;pointer-events:all;position:absolute;left:4px;right:4px;`;
+      block.innerHTML = `<div class="ev-title">${ev.title}</div><div class="ev-time">${ev.start}–${ev.end}</div>`;
+      block.addEventListener('click', e => { e.stopPropagation(); showPopup(ev.id, e); });
+      layer.appendChild(block);
+    });
+    grid.appendChild(layer);
+  }
+
+  if (isToday) {
+    const nowMin = today.getHours()*60 + today.getMinutes();
+    const nowLayer = document.createElement('div');
+    nowLayer.style.cssText = `position:relative;grid-column:2;grid-row:1/${25};pointer-events:none;z-index:6;`;
+    const nl = document.createElement('div');
+    nl.style.cssText = `position:absolute;top:${nowMin}px;left:0;right:0;height:2px;background:#ea4335;`;
+    const dot = document.createElement('div');
+    dot.style.cssText = `position:absolute;left:-5px;top:-4px;width:10px;height:10px;border-radius:50%;background:#ea4335;`;
+    nl.appendChild(dot); nowLayer.appendChild(nl); grid.appendChild(nowLayer);
+  }
+
+  scroll.appendChild(grid);
+  container.appendChild(scroll);
+  requestAnimationFrame(() => { scroll.scrollTop = 8 * 60; });
+}
+
+// ── Month view ──
+function renderMonth(container) {
+  const y = cursor.getFullYear(), m = cursor.getMonth();
+  const first = new Date(y, m, 1);
+  const DOW = ['日','月','火','水','木','金','土'];
+
+  const mv = document.createElement('div'); mv.className = 'month-view';
+  const dh = document.createElement('div'); dh.className = 'month-dow-header';
+  DOW.forEach(d => { const el=document.createElement('div'); el.textContent=d; dh.appendChild(el); });
+  mv.appendChild(dh);
+
+  const gw = document.createElement('div'); gw.className = 'month-grid-wrap';
+
+  let day = new Date(first);
+  day.setDate(day.getDate() - day.getDay());
+
+  for (let row = 0; row < 6; row++) {
+    const rowEl = document.createElement('div'); rowEl.className = 'month-row';
+    for (let col = 0; col < 7; col++) {
+      const cell = document.createElement('div');
+      cell.className = 'month-cell' + (day.getMonth() !== m ? ' other-month' : '');
+      const isToday = dateKey(day) === dateKey(today);
+      const dateDiv = document.createElement('div');
+      dateDiv.className = 'mc-date' + (isToday ? ' today' : '');
+      dateDiv.textContent = day.getDate();
+      cell.appendChild(dateDiv);
+      const key = dateKey(day);
+      events.filter(e => e.date === key).forEach(ev => {
+        const eb = document.createElement('div');
+        eb.className = 'month-ev';
+        eb.style.background = ev.color;
+        eb.textContent = (ev.start ? ev.start + ' ' : '') + ev.title;
+        eb.addEventListener('click', e => { e.stopPropagation(); showPopup(ev.id, e); });
+        cell.appendChild(eb);
+      });
+      cell.addEventListener('click', () => { cursor = new Date(day); setView('day'); });
+      rowEl.appendChild(cell);
+      day = new Date(day); day.setDate(day.getDate()+1);
+    }
+    gw.appendChild(rowEl);
+  }
+
+  mv.appendChild(gw);
+  container.appendChild(mv);
+}
+
+// ── Mini calendars ──
+function renderMiniCals() {
+  const base = view === 'week' ? weekStart(cursor) : new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+  renderMini('miniCal',  base.getFullYear(), base.getMonth());
+  let y2 = base.getFullYear(), m2 = base.getMonth()+1;
+  if (m2>11) { m2=0; y2++; }
+  renderMini('miniCal2', y2, m2);
+}
+function renderMini(id, y, m) {
+  const el = document.getElementById(id);
+  el.innerHTML = '';
+  const hdr = document.createElement('div'); hdr.className = 'mini-cal-header';
+  hdr.innerHTML = `<span class="mc-title">${y}年 ${m+1}月</span>`;
+  el.appendChild(hdr);
+  const grid = document.createElement('div'); grid.className = 'mini-grid';
+  ['日','月','火','水','木','金','土'].forEach(d => {
+    const dn = document.createElement('div'); dn.className='mini-dn'; dn.textContent=d; grid.appendChild(dn);
+  });
+  const first = new Date(y, m, 1);
+  for (let i=0;i<first.getDay();i++) {
+    const e=document.createElement('div'); e.className='mini-cell empty'; grid.appendChild(e);
+  }
+  const days = new Date(y, m+1, 0).getDate();
+  const selectedKey = dateKey(cursor);
+  for (let d=1;d<=days;d++) {
+    const dt = new Date(y,m,d);
+    const key = dateKey(dt);
+    const isToday = key === dateKey(today);
+    const isSel   = key === selectedKey;
+    const dow = dt.getDay();
+    const cell = document.createElement('div');
+    cell.className = 'mini-cell' +
+      (isToday ? ' today' : '') +
+      (isSel && !isToday ? ' selected' : '') +
+      (dow===0 ? ' sun' : '') + (dow===6 ? ' sat' : '');
+    cell.textContent = d;
+    cell.addEventListener('click', () => { cursor = new Date(y,m,d); render(); });
+    grid.appendChild(cell);
+  }
+  el.appendChild(grid);
+}
+
+// ── Go to day ──
+function gotoDay(key) {
+  cursor = parseDate(key);
+  setView('day');
+}
+
+// ────────────────────────────────────────────────
+// Modal
+// ────────────────────────────────────────────────
+let selectedColor = EVENT_COLORS[0];
+
+function openModal(date, start, end) {
+  editingId = null;
+  document.getElementById('modalTitle').textContent = '予定を追加';
+  document.getElementById('evTitle').value = '';
+  document.getElementById('evDate').value  = date  || dateKey(cursor);
+  document.getElementById('evStart').value = start || '09:00';
+  document.getElementById('evEnd').value   = end   || '10:00';
+  selectedColor = EVENT_COLORS[0];
+  buildColorPicker();
+  document.getElementById('modalBg').classList.add('open');
+  setTimeout(() => document.getElementById('evTitle').focus(), 50);
+}
+
+function openEditModal(ev) {
+  editingId = ev.id;
+  document.getElementById('modalTitle').textContent = '予定を編集';
+  document.getElementById('evTitle').value = ev.title;
+  document.getElementById('evDate').value  = ev.date;
+  document.getElementById('evStart').value = ev.start;
+  document.getElementById('evEnd').value   = ev.end;
+  selectedColor = ev.color;
+  buildColorPicker();
+  document.getElementById('modalBg').classList.add('open');
+  closePopup();
+}
+
+function buildColorPicker() {
+  const cp = document.getElementById('colorPicker');
+  cp.innerHTML = '';
+  EVENT_COLORS.forEach(c => {
+    const dot = document.createElement('div');
+    dot.className = 'color-dot' + (c===selectedColor?' selected':'');
+    dot.style.background = c;
+    dot.addEventListener('click', () => {
+      selectedColor = c;
+      cp.querySelectorAll('.color-dot').forEach(d => d.classList.remove('selected'));
+      dot.classList.add('selected');
+    });
+    cp.appendChild(dot);
+  });
+}
+
+function closeModal() { document.getElementById('modalBg').classList.remove('open'); }
+function closeModalBg(e) { if (e.target === document.getElementById('modalBg')) closeModal(); }
+
+function saveEvent() {
+  const title = document.getElementById('evTitle').value.trim();
+  if (!title) { document.getElementById('evTitle').focus(); return; }
+  const ev = {
+    id:    editingId || uid(),
+    title,
+    date:  document.getElementById('evDate').value,
+    start: document.getElementById('evStart').value,
+    end:   document.getElementById('evEnd').value,
+    color: selectedColor,
+  };
+  if (editingId) {
+    const idx = events.findIndex(e => e.id === editingId);
+    if (idx >= 0) events[idx] = ev;
+  } else {
+    events.push(ev);
+  }
+  closeModal();
+  render();
+}
+
+// ────────────────────────────────────────────────
+// Event popup
+// ────────────────────────────────────────────────
+function showPopup(id, mouseEvent) {
+  const ev = events.find(e => e.id === id);
+  if (!ev) return;
+  popupEventId = id;
+  document.getElementById('epDot').style.background = ev.color;
+  document.getElementById('epTitle').textContent = ev.title;
+  document.getElementById('epTime').textContent  = `${ev.date}  ${ev.start}–${ev.end}`;
+  const popup = document.getElementById('evPopup');
+  popup.classList.add('open');
+  const x = Math.min(mouseEvent.clientX + 8, window.innerWidth  - 260);
+  const y = Math.min(mouseEvent.clientY + 8, window.innerHeight - 120);
+  popup.style.left = x + 'px';
+  popup.style.top  = y + 'px';
+}
+function closePopup() {
+  document.getElementById('evPopup').classList.remove('open');
+  popupEventId = null;
+}
+function deleteEvent() {
+  if (!popupEventId) return;
+  events = events.filter(e => e.id !== popupEventId);
+  closePopup();
+  render();
+}
+document.addEventListener('click', e => {
+  const popup = document.getElementById('evPopup');
+  if (popup.classList.contains('open') && !popup.contains(e.target)) closePopup();
+});
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeModal(); closePopup(); }
+});
+
+// ────────────────────────────────────────────────
+// Init
+// ────────────────────────────────────────────────
+render();
+</script>
+</body>
+</html>

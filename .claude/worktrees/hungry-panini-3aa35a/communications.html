@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InfoHub – コミュニケーション</title>
+  <!-- Google Identity Services -->
+  <script src="https://accounts.google.com/gsi/client" async></script>
+  <!-- InfoHub ライブラリ (Code.gs ブラウザ版) -->
+  <script src="infohub.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --blue:      #1a73e8;
+      --bluebg:    #e8f0fe;
+      --green:     #0b8043;
+      --greenbg:   #e6f4ea;
+      --red:       #d93025;
+      --redbg:     #fce8e6;
+      --orange:    #e37400;
+      --orangebg:  #fef7e0;
+      --purple:    #8e24aa;
+      --purplebg:  #f3e8fd;
+      --gray1:     #f1f3f4;
+      --gray2:     #dadce0;
+      --gray3:     #80868b;
+      --text:      #3c4043;
+      --sidebar-w: 220px;
+    }
+
+    body {
+      font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--text);
+      background: #fff;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Topbar ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 20px;
+      border-bottom: 1px solid var(--gray2);
+      flex-shrink: 0;
+    }
+    .topbar .logo { font-size: 1.15rem; font-weight: 500; color: var(--gray3); }
+    .topbar .logo span { color: var(--blue); font-weight: 700; }
+    .topbar .logo small { font-size: 0.75rem; font-weight: 400; color: var(--gray3); margin-left: 6px; }
+
+    .search-wrap {
+      flex: 1; max-width: 560px;
+      display: flex; align-items: center;
+      background: var(--gray1);
+      border-radius: 24px;
+      padding: 6px 16px;
+      gap: 8px;
+    }
+    .search-wrap svg { color: var(--gray3); flex-shrink: 0; }
+    .search-wrap input {
+      border: none; background: none;
+      font-size: 0.9rem; color: var(--text);
+      outline: none; width: 100%;
+    }
+
+    .topbar-actions { margin-left: auto; display: flex; gap: 8px; }
+    .btn-icon {
+      width: 36px; height: 36px;
+      border: none; background: none;
+      border-radius: 50%; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--gray3); font-size: 1.1rem;
+    }
+    .btn-icon:hover { background: var(--gray1); }
+    .btn-primary {
+      padding: 8px 20px;
+      background: var(--blue); color: #fff;
+      border: none; border-radius: 4px; cursor: pointer;
+      font-size: 0.875rem; font-weight: 500;
+    }
+    .btn-primary:hover { background: #1558b0; }
+
+    /* ── Layout ── */
+    .body-wrap {
+      display: flex; flex: 1; overflow: hidden;
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      border-right: 1px solid var(--gray2);
+      padding: 12px 0;
+      overflow-y: auto;
+    }
+    .sidebar-section { padding: 4px 0 8px; }
+    .sidebar-label {
+      font-size: 0.7rem; font-weight: 600;
+      color: var(--gray3); text-transform: uppercase;
+      letter-spacing: .5px; padding: 4px 16px 2px;
+    }
+    .sidebar-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 16px; cursor: pointer;
+      font-size: 0.875rem; color: var(--text);
+      border-radius: 0 24px 24px 0;
+      margin-right: 8px;
+    }
+    .sidebar-item:hover { background: var(--gray1); }
+    .sidebar-item.active { background: var(--bluebg); color: var(--blue); font-weight: 500; }
+    .sidebar-item .badge {
+      margin-left: auto;
+      font-size: 0.7rem; font-weight: 600;
+      background: var(--blue); color: #fff;
+      border-radius: 10px; padding: 1px 7px;
+    }
+    .sidebar-item.active .badge { background: var(--blue); }
+
+    /* ── Main ── */
+    .main {
+      flex: 1; display: flex; flex-direction: column; overflow: hidden;
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--gray2);
+      flex-shrink: 0;
+    }
+    .filter-chip {
+      display: flex; align-items: center; gap: 4px;
+      padding: 4px 12px;
+      border: 1px solid var(--gray2); border-radius: 16px;
+      font-size: 0.8rem; cursor: pointer; background: #fff;
+      color: var(--text);
+    }
+    .filter-chip:hover { background: var(--gray1); }
+    .filter-chip.active { background: var(--bluebg); border-color: var(--blue); color: var(--blue); }
+    .filter-chip .chip-x { margin-left: 4px; font-size: 0.7rem; }
+    .toolbar-right { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--gray3); }
+    .sort-select {
+      border: 1px solid var(--gray2); border-radius: 4px;
+      padding: 4px 8px; font-size: 0.8rem; color: var(--text);
+      background: #fff; cursor: pointer; outline: none;
+    }
+
+    /* ── Table ── */
+    .table-wrap { flex: 1; overflow-y: auto; }
+
+    table {
+      width: 100%; border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    thead {
+      position: sticky; top: 0;
+      background: #fff; z-index: 5;
+    }
+    thead th {
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 0.72rem; font-weight: 600;
+      color: var(--gray3); text-transform: uppercase;
+      letter-spacing: .4px;
+      border-bottom: 2px solid var(--gray2);
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    thead th:hover { color: var(--text); }
+    thead th.sorted { color: var(--blue); }
+    thead th .sort-icon { font-size: 0.65rem; margin-left: 3px; }
+
+    tbody tr {
+      border-bottom: 1px solid var(--gray2);
+      transition: background 0.1s;
+      cursor: pointer;
+    }
+    tbody tr:hover { background: var(--gray1); }
+    tbody tr.unread td { font-weight: 600; }
+    tbody tr.selected { background: var(--bluebg); }
+
+    td { padding: 10px 12px; vertical-align: middle; }
+
+    /* 処理ID */
+    .td-id {
+      width: 80px;
+      font-size: 0.75rem; color: var(--gray3);
+      font-family: 'Roboto Mono', monospace;
+      white-space: nowrap;
+    }
+
+    /* Tool badge */
+    .tool-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 8px; border-radius: 12px;
+      font-size: 0.72rem; font-weight: 600;
+      white-space: nowrap;
+    }
+    .tool-gmail   { background: #fce8e6; color: #c5221f; }
+    .tool-slack   { background: #f3e8fd; color: #6f1ab6; }
+    .tool-teams   { background: #e8f0fe; color: #1a73e8; }
+    .tool-chatwork{ background: #e6f4ea; color: #0b8043; }
+    .tool-line    { background: #e6f4ea; color: #00b300; }
+
+    /* Subject */
+    .td-subject { max-width: 260px; }
+    .subject-text {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      display: block;
+    }
+    .subject-meta {
+      font-size: 0.72rem; color: var(--gray3); margin-top: 2px;
+      display: flex; align-items: center; gap: 6px;
+    }
+
+    /* 内容抜粋 */
+    .td-excerpt {
+      max-width: 380px; color: var(--gray3); font-weight: 400;
+    }
+    .excerpt-text {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      display: block; font-size: 0.82rem;
+    }
+
+    /* Status */
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 10px;
+      font-size: 0.72rem; font-weight: 500;
+    }
+    .status-new      { background: var(--bluebg);   color: var(--blue); }
+    .status-inprog   { background: var(--orangebg); color: var(--orange); }
+    .status-done     { background: var(--greenbg);  color: var(--green); }
+    .status-waiting  { background: var(--gray1);    color: var(--gray3); }
+
+    /* Detail panel */
+    .detail-panel {
+      width: 420px; flex-shrink: 0;
+      border-left: 1px solid var(--gray2);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .detail-panel.hidden { display: none; }
+    .dp-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--gray2);
+      display: flex; align-items: flex-start; gap: 8px;
+    }
+    .dp-header .dp-close {
+      margin-left: auto; background: none; border: none;
+      cursor: pointer; color: var(--gray3); font-size: 1.1rem;
+    }
+    .dp-header .dp-close:hover { color: var(--text); }
+    .dp-title { font-size: 1rem; font-weight: 500; line-height: 1.4; }
+    .dp-body  { flex: 1; overflow-y: auto; padding: 16px; }
+    .dp-field { margin-bottom: 14px; }
+    .dp-field-label {
+      font-size: 0.72rem; font-weight: 600; color: var(--gray3);
+      text-transform: uppercase; letter-spacing: .4px;
+      margin-bottom: 4px;
+    }
+    .dp-field-value { font-size: 0.875rem; line-height: 1.6; }
+    .dp-excerpt {
+      background: var(--gray1); border-radius: 6px;
+      padding: 10px 12px; font-size: 0.82rem;
+      line-height: 1.7; color: var(--text);
+      max-height: 200px; overflow-y: auto;
+    }
+    .dp-actions {
+      padding: 12px 16px;
+      border-top: 1px solid var(--gray2);
+      display: flex; gap: 8px;
+    }
+    .dp-actions button {
+      flex: 1; padding: 8px;
+      border: 1px solid var(--gray2);
+      border-radius: 4px; background: #fff;
+      font-size: 0.8rem; cursor: pointer; color: var(--text);
+    }
+    .dp-actions button:hover { background: var(--gray1); }
+    .dp-actions .btn-summarize {
+      background: var(--blue); color: #fff; border-color: var(--blue);
+    }
+    .dp-actions .btn-summarize:hover { background: #1558b0; }
+
+    /* Empty state */
+    .empty-state {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      height: 100%; color: var(--gray3);
+      gap: 12px; padding: 40px;
+    }
+    .empty-state .empty-icon { font-size: 3rem; }
+    .empty-state p { font-size: 0.9rem; }
+
+    /* Unread dot */
+    .unread-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--blue); display: inline-block;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Topbar -->
+<div class="topbar">
+  <div class="logo">Info<span>Hub</span><small>コミュニケーション</small></div>
+  <div class="search-wrap">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+    </svg>
+    <input type="text" placeholder="検索…" id="searchInput" oninput="applyFilters()">
+  </div>
+  <div class="topbar-actions">
+    <button class="btn-primary" id="connectBtn" onclick="syncNow()">Google 接続</button>
+  </div>
+</div>
+
+<div class="body-wrap">
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-label">ツール</div>
+      <div class="sidebar-item active" data-filter="all" onclick="setSideFilter('all', this)">
+        すべて <span class="badge" id="badge-all"></span>
+      </div>
+      <div class="sidebar-item" data-filter="Gmail" onclick="setSideFilter('Gmail', this)">
+        Gmail <span class="badge" id="badge-Gmail"></span>
+      </div>
+      <div class="sidebar-item" data-filter="Slack" onclick="setSideFilter('Slack', this)">
+        Slack <span class="badge" id="badge-Slack"></span>
+      </div>
+      <div class="sidebar-item" data-filter="Teams" onclick="setSideFilter('Teams', this)">
+        Teams <span class="badge" id="badge-Teams"></span>
+      </div>
+      <div class="sidebar-item" data-filter="Chatwork" onclick="setSideFilter('Chatwork', this)">
+        Chatwork <span class="badge" id="badge-Chatwork"></span>
+      </div>
+    </div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">ステータス</div>
+      <div class="sidebar-item" data-status="新規" onclick="setStatusFilter('新規', this)">新規</div>
+      <div class="sidebar-item" data-status="対応中" onclick="setStatusFilter('対応中', this)">対応中</div>
+      <div class="sidebar-item" data-status="完了" onclick="setStatusFilter('完了', this)">完了</div>
+      <div class="sidebar-item" data-status="待機中" onclick="setStatusFilter('待機中', this)">待機中</div>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div id="activeFilters" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      <div class="toolbar-right">
+        <span id="countLabel"></span>
+        <select class="sort-select" id="sortSelect" onchange="applyFilters()">
+          <option value="date-desc">新しい順</option>
+          <option value="date-asc">古い順</option>
+          <option value="id-asc">ID順</option>
+          <option value="tool">ツール順</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Table + Detail -->
+    <div style="display:flex;flex:1;overflow:hidden;">
+      <div class="table-wrap">
+        <table id="mainTable">
+          <thead>
+            <tr>
+              <th onclick="toggleSort('id')">処理ID <span class="sort-icon" id="sort-id"></span></th>
+              <th onclick="toggleSort('tool')">Tool <span class="sort-icon" id="sort-tool"></span></th>
+              <th onclick="toggleSort('subject')">Subject <span class="sort-icon" id="sort-subject"></span></th>
+              <th>内容抜粋</th>
+              <th onclick="toggleSort('status')">ステータス <span class="sort-icon" id="sort-status"></span></th>
+              <th onclick="toggleSort('date')">更新日時 <span class="sort-icon" id="sort-date"></span></th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+
+      <!-- Detail panel -->
+      <div class="detail-panel hidden" id="detailPanel">
+        <div class="dp-header">
+          <div>
+            <div class="dp-title" id="dpTitle"></div>
+            <div class="subject-meta" id="dpMeta" style="margin-top:6px;"></div>
+          </div>
+          <button class="dp-close" onclick="closeDetail()">✕</button>
+        </div>
+        <div class="dp-body">
+          <div class="dp-field">
+            <div class="dp-field-label">処理ID</div>
+            <div class="dp-field-value" id="dpId"></div>
+          </div>
+          <div class="dp-field">
+            <div class="dp-field-label">Tool / 種別</div>
+            <div class="dp-field-value" id="dpTool"></div>
+          </div>
+          <div class="dp-field">
+            <div class="dp-field-label">送信者</div>
+            <div class="dp-field-value" id="dpFrom"></div>
+          </div>
+          <div class="dp-field">
+            <div class="dp-field-label">コミュニケーション相手</div>
+            <div class="dp-field-value" id="dpPartner"></div>
+          </div>
+          <div class="dp-field">
+            <div class="dp-field-label">ステータス</div>
+            <div class="dp-field-value" id="dpStatus"></div>
+          </div>
+          <div class="dp-field">
+            <div class="dp-field-label">ハンドリング担当者</div>
+            <div class="dp-field-value" id="dpHandler"></div>
+          </div>
+          <div class="dp-field">
+            <div class="dp-field-label">内容抜粋</div>
+            <div class="dp-excerpt" id="dpExcerpt"></div>
+          </div>
+          <div class="dp-field">
+            <div class="dp-field-label">サマリ</div>
+            <div class="dp-excerpt" id="dpSummary" style="color:var(--gray3);font-style:italic;">（未生成）</div>
+          </div>
+        </div>
+        <div class="dp-actions">
+          <button onclick="markRead()">既読にする</button>
+          <button class="btn-summarize" onclick="summarize()">✦ サマリ生成</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────
+// InfoHub 設定  ※ 実際の値に書き換えてください
+// ─────────────────────────────────────────
+const INFOHUB_CONFIG = {
+  clientId:      '',   // Google OAuth クライアント ID
+  spreadsheetId: '',   // スプレッドシート ID（URL の /d/XXXX/edit の XXXX）
+  sheetName:     'InfoHub',
+  geminiApiKey:  '',   // Gemini API キー（サマリ機能を使う場合のみ）
+};
+
+/** InfoHub インスタンス（認証後に使用可能） */
+let hub = null;
+
+// ─────────────────────────────────────────
+// Sample data  ※ GAS syncLabelToSheet() で注入する想定
+// ─────────────────────────────────────────
+// columns: id, tool, subject, excerpt, sender, partner, status, handler, date, unread, summary, messages
+const DATA = [
+  { id:'IH-0001', tool:'Gmail',    subject:'【見積依頼】Webサイトリニューアル案件',        excerpt:'お世話になっております。先日ご説明いただいた件につきまして、正式に見積をお願いしたく…',    sender:'tanaka@example.com',  partner:'田中 太郎',    status:'新規',   handler:'山田',   date:'2026-05-18 10:32', unread:true,  summary:'',  messages:1  },
+  { id:'IH-0002', tool:'Slack',    subject:'#dev-general: リリース日程の確認',             excerpt:'来週のリリース日程について、皆さんの予定を確認させてください。スプリントの完了が…',         sender:'suzuki',             partner:'開発チーム',  status:'対応中', handler:'鈴木',   date:'2026-05-18 09:15', unread:true,  summary:'スプリント完了後、QA期間2日確保の方針で合意。', messages:5 },
+  { id:'IH-0003', tool:'Gmail',    subject:'Re: 契約書の確認依頼',                        excerpt:'ご連絡ありがとうございます。添付の契約書を確認いたしました。第3条の修正点について…',           sender:'legal@client.co.jp', partner:'佐藤 法務',   status:'待機中', handler:'佐藤',   date:'2026-05-17 16:44', unread:false, summary:'第3条の修正に合意。最終版を翌営業日までに送付予定。', messages:3 },
+  { id:'IH-0004', tool:'Teams',    subject:'週次定例MTG 議事録 5/17',                     excerpt:'・進捗報告：フェーズ1完了、フェーズ2着手 ・課題：APIレスポンスの遅延対応 ・次回…',          sender:'ito@corp.jp',        partner:'伊藤 部長',   status:'完了',   handler:'山田',   date:'2026-05-17 14:00', unread:false, summary:'フェーズ2のAPIレスポンス改善を最優先として対応開始。', messages:1 },
+  { id:'IH-0005', tool:'Chatwork', subject:'[見積回答] インフラ構成変更の費用',             excerpt:'お世話になっております。先日ご依頼いただきましたインフラ構成変更の見積を作成いたしました…',  sender:'vendor_chat',        partner:'中村 営業',   status:'新規',   handler:'未定',   date:'2026-05-17 11:20', unread:true,  summary:'',  messages:2 },
+  { id:'IH-0006', tool:'Gmail',    subject:'【重要】セキュリティポリシー改定のお知らせ',   excerpt:'平素よりお世話になっております。この度、弊社のセキュリティポリシーを改定いたしますので…',  sender:'security@example.com',partner:'セキュリティ部', status:'対応中', handler:'山田',   date:'2026-05-16 09:00', unread:false, summary:'2026/6/1より新ポリシー適用。社内展開が必要。', messages:1 },
+  { id:'IH-0007', tool:'Slack',    subject:'#marketing: キャンペーン素材の最終確認',        excerpt:'明日の公開に向けて、バナー素材の最終確認をお願いします。Figmaのリンクを貼ります…',         sender:'yamamoto',           partner:'マーケ',     status:'対応中', handler:'山本',   date:'2026-05-16 17:30', unread:false, summary:'', messages:8 },
+  { id:'IH-0008', tool:'Gmail',    subject:'Re: Re: 納品物チェックリスト送付',              excerpt:'チェックリストの確認が完了しました。全項目問題ありません。納品確認書にサインして…',           sender:'check@client.jp',    partner:'小林 PL',    status:'完了',   handler:'小林',   date:'2026-05-15 13:55', unread:false, summary:'全納品物の検収完了。請求書発行可。', messages:6 },
+];
+
+let currentFilter = 'all';
+let currentStatus = null;
+let sortKey = 'date'; let sortDir = 'desc';
+let selectedId = null;
+
+// ── Render ──
+function render() {
+  updateBadges();
+  applyFilters();
+}
+
+function updateBadges() {
+  const tools = ['Gmail','Slack','Teams','Chatwork'];
+  document.getElementById('badge-all').textContent = DATA.length;
+  tools.forEach(t => {
+    const el = document.getElementById('badge-' + t);
+    if (el) el.textContent = DATA.filter(r => r.tool === t).length || '';
+  });
+}
+
+function applyFilters() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  let rows = DATA.filter(r => {
+    if (currentFilter !== 'all' && r.tool !== currentFilter) return false;
+    if (currentStatus && r.status !== currentStatus) return false;
+    if (q && !r.subject.toLowerCase().includes(q) && !r.excerpt.toLowerCase().includes(q) &&
+        !r.id.toLowerCase().includes(q) && !r.sender.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const sortVal = document.getElementById('sortSelect').value;
+  const [sk, sd] = sortVal.split('-');
+  rows.sort((a,b) => {
+    let va = a[sk==='date'?'date':sk==='id'?'id':sk==='tool'?'tool':sk==='status'?'status':'date'];
+    let vb = b[sk==='date'?'date':sk==='id'?'id':sk==='tool'?'tool':sk==='status'?'status':'date'];
+    return (sd==='asc' ? 1 : -1) * (va < vb ? -1 : va > vb ? 1 : 0);
+  });
+
+  document.getElementById('countLabel').textContent = `${rows.length} 件`;
+  const tbody = document.getElementById('tableBody');
+  tbody.innerHTML = '';
+
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--gray3);">該当するデータがありません</td></tr>`;
+    return;
+  }
+
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    if (r.unread) tr.classList.add('unread');
+    if (r.id === selectedId) tr.classList.add('selected');
+
+    tr.innerHTML = `
+      <td class="td-id">${r.unread ? '<span class="unread-dot"></span> ' : ''}${r.id}</td>
+      <td><span class="tool-badge tool-${r.tool.toLowerCase()}">${toolIcon(r.tool)} ${r.tool}</span></td>
+      <td class="td-subject">
+        <span class="subject-text" title="${r.subject}">${r.subject}</span>
+        <span class="subject-meta">
+          <span>${r.sender}</span>
+          <span>·</span>
+          <span>${r.messages}通</span>
+        </span>
+      </td>
+      <td class="td-excerpt"><span class="excerpt-text" title="${r.excerpt}">${r.excerpt}</span></td>
+      <td><span class="status-badge ${statusClass(r.status)}">${r.status}</span></td>
+      <td style="font-size:0.78rem;color:var(--gray3);white-space:nowrap;">${r.date}</td>
+    `;
+    tr.addEventListener('click', () => showDetail(r.id));
+    tbody.appendChild(tr);
+  });
+}
+
+function toolIcon(tool) {
+  const icons = { Gmail:'✉', Slack:'#', Teams:'⊞', Chatwork:'💬', Line:'L' };
+  return icons[tool] || '·';
+}
+function statusClass(s) {
+  return { '新規':'status-new','対応中':'status-inprog','完了':'status-done','待機中':'status-waiting' }[s] || '';
+}
+
+// ── Filters ──
+function setSideFilter(f, el) {
+  currentFilter = f; currentStatus = null;
+  document.querySelectorAll('.sidebar-item').forEach(e => e.classList.remove('active'));
+  el.classList.add('active');
+  applyFilters();
+}
+function setStatusFilter(s, el) {
+  if (currentStatus === s) { currentStatus = null; el.classList.remove('active'); }
+  else {
+    currentStatus = s;
+    document.querySelectorAll('[data-status]').forEach(e => e.classList.remove('active'));
+    el.classList.add('active');
+  }
+  applyFilters();
+}
+function toggleSort(k) {
+  if (sortKey === k) sortDir = sortDir==='asc'?'desc':'asc';
+  else { sortKey=k; sortDir='asc'; }
+  const sv = document.getElementById('sortSelect');
+  sv.value = k + '-' + sortDir;
+  ['id','tool','subject','status','date'].forEach(c => {
+    const el = document.getElementById('sort-'+c);
+    if (el) el.textContent = sortKey===c ? (sortDir==='asc'?'▲':'▼') : '';
+  });
+  applyFilters();
+}
+
+// ── Detail ──
+function showDetail(id) {
+  selectedId = id;
+  const r = DATA.find(d => d.id === id);
+  if (!r) return;
+
+  document.getElementById('dpTitle').textContent   = r.subject;
+  document.getElementById('dpMeta').innerHTML      = `<span class="tool-badge tool-${r.tool.toLowerCase()}">${toolIcon(r.tool)} ${r.tool}</span> <span>${r.date}</span>`;
+  document.getElementById('dpId').textContent      = r.id;
+  document.getElementById('dpTool').innerHTML      = `<span class="tool-badge tool-${r.tool.toLowerCase()}">${toolIcon(r.tool)} ${r.tool}</span>`;
+  document.getElementById('dpFrom').textContent    = r.sender;
+  document.getElementById('dpPartner').textContent = r.partner;
+  document.getElementById('dpStatus').innerHTML    = `<span class="status-badge ${statusClass(r.status)}">${r.status}</span>`;
+  document.getElementById('dpHandler').textContent = r.handler;
+  document.getElementById('dpExcerpt').textContent = r.excerpt;
+  document.getElementById('dpSummary').innerHTML   = r.summary
+    ? r.summary
+    : '<span style="color:var(--gray3);font-style:italic;">（未生成）</span>';
+
+  document.getElementById('detailPanel').classList.remove('hidden');
+  applyFilters(); // re-render to highlight selected
+}
+function closeDetail() {
+  selectedId = null;
+  document.getElementById('detailPanel').classList.add('hidden');
+  applyFilters();
+}
+
+// ── Actions — infohub.js 連携 ──
+
+async function markRead() {
+  const r = DATA.find(d => d.id === selectedId);
+  if (!r) return;
+
+  if (hub) {
+    try {
+      // シート上の該当行の F列を TRUE にしてから markCheckedAsRead() を呼ぶ
+      await hub._batchUpdateCells([{ row: r._row, col: 5 /* COL.MARK_READ=0始まり→5 */, value: true }]);
+      const count = await hub.markCheckedAsRead();
+      r.unread = false;
+      applyFilters();
+      console.log(`[InfoHub] ${count} 件を既読にしました`);
+    } catch (e) {
+      console.error(e);
+      alert('既読処理に失敗しました: ' + e.message);
+    }
+  } else {
+    // 未認証時はサンプルデータのみ更新
+    r.unread = false;
+    applyFilters();
+  }
+}
+
+async function summarize() {
+  const r = DATA.find(d => d.id === selectedId);
+  if (!r) return;
+
+  if (hub) {
+    try {
+      document.getElementById('dpSummary').textContent = '生成中…';
+      const result = await hub.summarizeRow(r._row);
+      r.summary = `相手: ${result.partner} / 状況: ${result.status} / 担当: ${result.handler}`;
+      document.getElementById('dpSummary').textContent = r.summary;
+    } catch (e) {
+      console.error(e);
+      document.getElementById('dpSummary').textContent = 'エラー: ' + e.message;
+    }
+  } else {
+    alert('サマリ生成には認証が必要です。「接続」ボタンで Google アカウントに接続してください。');
+  }
+}
+
+async function syncNow() {
+  if (!hub) {
+    // 未認証 → 認証してから同期
+    await connectInfoHub();
+    return;
+  }
+  const btn = document.querySelector('.btn-primary');
+  const orig = btn.textContent;
+  btn.textContent = '同期中…';
+  btn.disabled = true;
+  try {
+    const result = await hub.syncLabelToSheet();
+    const fresh  = await hub.loadData();
+    DATA.length = 0;
+    fresh.forEach(r => DATA.push(r));
+    render();
+    alert(`同期完了：追加 ${result.added} 件 / 更新 ${result.updated} 件 / スキップ ${result.skipped} 件`);
+  } catch (e) {
+    console.error(e);
+    alert('同期エラー: ' + e.message);
+  } finally {
+    btn.textContent = orig;
+    btn.disabled = false;
+  }
+}
+
+async function connectInfoHub() {
+  if (!window.InfoHub) { alert('infohub.js が読み込まれていません。'); return; }
+  if (!INFOHUB_CONFIG.clientId) {
+    alert('INFOHUB_CONFIG.clientId を設定してください。\n（HTML 内の INFOHUB_CONFIG を編集）');
+    return;
+  }
+  try {
+    hub = new InfoHub(INFOHUB_CONFIG);
+    await hub.init();  // OAuth2 ポップアップ
+    // 認証成功 → Sheets からデータ読み込み
+    const fresh = await hub.loadData();
+    if (fresh.length > 0) {
+      DATA.length = 0;
+      fresh.forEach(r => DATA.push(r));
+      render();
+    }
+    document.querySelector('.btn-primary').textContent = '↻ 同期';
+    console.log('[InfoHub] 接続完了');
+  } catch (e) {
+    hub = null;
+    console.error(e);
+    alert('接続エラー: ' + e.message);
+  }
+}
+
+// ── Init ──
+render();
+</script>
+</body>
+</html>
